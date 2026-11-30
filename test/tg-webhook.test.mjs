@@ -16,7 +16,7 @@ function grab(name) {
   return found[0];
 }
 const cgrab = (name) => { const re = new RegExp('\\nconst ' + name + ' = [^;]+;'); const found = re.exec(src); if (!found) { console.log('FAIL у worker.js немає константи ' + name); process.exit(1); } return found[0]; };
-const HELPERS = 'const TG_API = \'https://api.telegram.org\';\nconst TT = \'https://tt.sclnau.com.ua\';\nconst TT_API = \'https://tt-api.sclnau.com.ua\';\n' + cgrab('TG_HELP') + '\n' + grab('tgAuthorized') + '\n' + grab('escTg') + '\n' + grab('tgGroups') + '\n' + grab('tgJunk') + '\n' + grab('tgTime') + '\n' + grab('formatTgTable') + '\n' + grab('tgSend') + '\n' + grab('tgIsAdmin') + '\n' + grab('ttPhpBase') + '\n' + grab('handleTgUpdate') + '\n';
+const HELPERS = 'const TG_API = \'https://api.telegram.org\';\nconst TT = \'https://tt.sclnau.com.ua\';\nconst TT_API = \'https://tt-api.sclnau.com.ua\';\n' + cgrab('TG_HELP') + '\n' + grab('tgAuthorized') + '\n' + grab('escTg') + '\n' + grab('tgGroups') + '\n' + grab('tgJunk') + '\n' + grab('tgTime') + '\n' + grab('formatTgTable') + '\n' + grab('tgSend') + '\n' + grab('tgIsAdmin') + '\n' + grab('ttPhpBase') + '\n' + grab('kyivParts') + '\n' + grab('toApiDate') + '\n' + grab('tgFetchGroupSchedule') + '\n' + grab('handleTgUpdate') + '\n';
 
 // --- test doubles ---
 const store = new Map();
@@ -39,6 +39,9 @@ globalThis.fetch = async (url, opts) => {
   }
   if (String(url).includes('getGroups.php')) {
     return { ok: true, status: 200, json: async () => ({ groups: [{ faculty: 'Ф', groups: ['К-12'] }] }) };
+  }
+  if (String(url).includes('GetStudent.php')) {
+    return { ok: true, status: 200, json: async () => ({ status: true, schedule: [{ pairNumber: 1, time: '8:00-9:00', subject: 'Матан', teacher: 'Іванова', room: '101' }] }) };
   }
   return realFetch(url, opts);
 };
@@ -83,6 +86,14 @@ const authFn = new Function('env', 'secret', HELPERS + '\nreturn tgAuthorized(en
 check('чужий секрет — ні', authFn({ TG_WEBHOOK_SECRET: 's' }, 'x'), false);
 check('без секрету — ні', authFn({}, 'x'), false);
 check('свій — так', authFn({ TG_WEBHOOK_SECRET: 's' }, 's'), true);
+
+sent.length = 0;
+r = await run(env, msg(111, 'private', 111, '/today'));
+check('/today — пост із сьогоднішнім розкладом', sent.some((m) => m.text.includes('Матан')), true);
+await kv.delete('tg:111');
+sent.length = 0;
+r = await run(env, msg(111, 'private', 111, '/today'));
+check('/today без підписки — підказка', sent.some((m) => m.text.includes('/group')), true);
 
 console.log(failed ? '\n' + failed + ' перевірок впало' : '\nУсі перевірки пройдено');
 process.exit(failed ? 1 : 0);

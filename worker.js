@@ -639,7 +639,7 @@ async function tgSend(env, chatId, html) {
   return { ok: res.ok, status: res.status };
 }
 
-const TG_HELP = 'Розклад у чат: один пост на завтра + зміни.\n\n/group К-12 — підписати цей чат\n/stop — відписати\n/help — це повідомлення';
+const TG_HELP = 'Розклад у чат: один пост на завтра + зміни.\n\n/group К-12 — підписати цей чат\n/today — розклад на сьогодні\n/stop — відписати\n/help — це повідомлення';
 
 async function tgIsAdmin(env, chatId, userId) {
   const token = env && env.TELEGRAM_BOT_TOKEN;
@@ -705,6 +705,20 @@ async function handleTgUpdate(env, update) {
   }
   if (/^\/group(@\S+)?\s*$/.test(text)) {
     await tgSend(env, chatId, 'Вкажи групу: /group К-12');
+    return { handled: true };
+  }
+  const tm = text.match(/^\/(today)(@\S+)?(\s|$)/);
+  if (tm) {
+    let sub = null;
+    if (kv) { try { sub = JSON.parse(await kv.get('tg:' + chatId)); } catch (e) {} }
+    if (!sub || !sub.key) {
+      await tgSend(env, chatId, 'Спочатку підпиши чат: /group К-12');
+      return { handled: true };
+    }
+    const { dateISO } = kyivParts(Date.now());
+    const data = await tgFetchGroupSchedule(env, sub.key, toApiDate(dateISO));
+    if (!data) { await tgSend(env, chatId, 'Коледж не відповідає. Спробуй пізніше.'); return { handled: true }; }
+    await tgSend(env, chatId, formatTgTable(data, sub.key, dateISO));
     return { handled: true };
   }
   if (/^\/(stop)(@\S+)?(\s|$)/.test(text)) {
