@@ -46,6 +46,8 @@ let r = await run(env, msg(-5476071237, 'group', 1, '/group К-12'));
 check('адмін підписав', r.handled, true);
 check('запис у KV', await kv.get('tg:-5476071237') !== null, true);
 check('підтвердження в чат', sent.length > 0, true);
+check('без часу в тексті', sent.some((m) => m.text.includes('15:00')), false);
+check('про завтра', sent.some((m) => m.text.includes('завтра')), true);
 
 sent.length = 0;
 r = await run(env, msg(-999, 'group', 7, '/group К-12'));

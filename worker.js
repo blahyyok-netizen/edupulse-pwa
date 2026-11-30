@@ -679,7 +679,7 @@ async function handleTgUpdate(env, update) {
       return { handled: true };
     }
     if (kv) await kv.put('tg:' + chatId, JSON.stringify({ kind: 'g', key, addedAt: Date.now() }));
-    await tgSend(env, chatId, 'Підписав цей чат на <b>' + escTg(key) + '</b>. Пости о 15:00 за Києвом.');
+    await tgSend(env, chatId, 'Стежу за <b>' + escTg(key) + '</b>. Розклад на завтра кину сюди, як тільки він з\u02bcявиться, зміни — теж.');
     return { handled: true };
   }
   if (/^\/group(@\S+)?\s*$/.test(text)) {
