@@ -576,6 +576,71 @@ async function checkSubscription(env, sub, keyPair, journal) {
 }
 
 
+// --- Telegram-бот розкладу ---
+//
+// Один пост на завтра в підписані чати, чек кожні 15 хв, пости тільки по факту змін.
+// Токен — секрет воркера TELEGRAM_BOT_TOKEN, у репо його нема.
+const TG_API = 'https://api.telegram.org';
+
+function escTg(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+// Київський час без ручних +2/+3: DST рахує сам Intl.
+function kyivParts(nowMs) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Kyiv',
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: 'numeric', hour12: false,
+  }).formatToParts(new Date(nowMs));
+  const get = (t) => (parts.find((x) => x.type === t) || {}).value || '';
+  return { hour: Number(get('hour')) % 24, dateISO: get('year') + '-' + get('month') + '-' + get('day') };
+}
+
+function tgJunk(v) {
+  const t = String(v || '').trim();
+  return !t || /^[-—–.·*…]+$/.test(t);
+}
+
+function tgTime(t) {
+  return String(t || '').replace(/-/g, '\u2013').replace(/\b(\d):/g, '0$1:');
+}
+
+// Таблиця — моноширинний блок, HTML-режим Телеграма. Порожній день — короткий рядок,
+// рішення мовчати приймає крон, а не форматер.
+function formatTgTable(data, label, dateISO) {
+  const head = '<b>' + escTg(label || '') + ' \u00b7 ' + escTg(dateISO || '') + '</b>';
+  const list = (data && Array.isArray(data.schedule) ? data.schedule : []).slice()
+    .sort((a, b) => (a.pairNumber || 0) - (b.pairNumber || 0));
+  if (!list.length) return head + '\nпар немає';
+  const rows = list.map((x, i) => {
+    const n = (x.pairNumber !== null && x.pairNumber !== undefined && String(x.pairNumber).trim() !== '') ? x.pairNumber : (i + 1);
+    const meta = [];
+    if (!tgJunk(x.teacher)) meta.push(x.teacher);
+    if (!tgJunk(x.room)) meta.push('ауд. ' + x.room);
+    const where = meta.length ? ' (' + meta.join(', ') + ')' : ' (Кабінет не уточнено)';
+    const rep = x.isReplacement ? ' [ЗАМІНА]' : '';
+    return n + '  ' + tgTime(x.time) + '  ' + (x.subject || '—') + rep + where;
+  });
+  return head + '\n<code>' + escTg(rows.join('\n')) + '</code>';
+}
+
+async function tgSend(env, chatId, html) {
+  const token = env && env.TELEGRAM_BOT_TOKEN;
+  if (!token) return { ok: false, status: 0, error: 'no token' };
+  const res = await fetch(TG_API + '/bot' + token + '/sendMessage', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ chat_id: chatId, text: html, parse_mode: 'HTML' }),
+  }).catch(() => null);
+  if (!res) return { ok: false, status: 0, error: 'network' };
+  return { ok: res.ok, status: res.status };
+}
+
+async function tgScheduleHash(schedule) {
+  return sha256Hex(JSON.stringify(schedule || []));
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
