@@ -637,6 +637,63 @@ async function tgSend(env, chatId, html) {
   return { ok: res.ok, status: res.status };
 }
 
+const TG_HELP = 'Розклад у чат: один пост на завтра + зміни.<br><br>/group К-12 — підписати цей чат<br>/stop — відписати<br>/help — це повідомлення';
+
+async function tgIsAdmin(env, chatId, userId) {
+  const token = env && env.TELEGRAM_BOT_TOKEN;
+  if (!token) return false;
+  const res = await fetch(TG_API + '/bot' + token + '/getChatMember', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ chat_id: chatId, user_id: userId }),
+  }).catch(() => null);
+  if (!res) return false;
+  const d = await res.json().catch(() => null);
+  const st = d && d.result && d.result.status;
+  return st === 'administrator' || st === 'creator';
+}
+
+async function handleTgUpdate(env, update) {
+  const msg = update && update.message;
+  if (!msg || typeof msg.text !== 'string') return { handled: false };
+  const chat = msg.chat || {};
+  const chatId = chat.id;
+  if (chatId === undefined || chatId === null) return { handled: false };
+  const isGroup = chat.type === 'group' || chat.type === 'supergroup';
+  const text = msg.text.trim();
+  const userId = msg.from && msg.from.id;
+  const kv = env && env.PUSH_SUBS;
+  if (/^\/(start|help)(@\S+)?(\s|$)/.test(text)) {
+    await tgSend(env, chatId, TG_HELP);
+    return { handled: true };
+  }
+  const gm = text.match(/^\/group(@\S+)?\s+([\s\S]+)$/);
+  if (gm) {
+    const key = gm[2].trim().slice(0, 80);
+    if (!key) {
+      await tgSend(env, chatId, 'Вкажи групу: /group К-12');
+      return { handled: true };
+    }
+    if (isGroup && !(await tgIsAdmin(env, chatId, userId))) {
+      await tgSend(env, chatId, 'Підписку ставить адмін чату.');
+      return { handled: true };
+    }
+    if (kv) await kv.put('tg:' + chatId, JSON.stringify({ kind: 'g', key, addedAt: Date.now() }));
+    await tgSend(env, chatId, 'Підписав цей чат на <b>' + escTg(key) + '</b>. Пости о 15:00 за Києвом.');
+    return { handled: true };
+  }
+  if (/^\/group(@\S+)?\s*$/.test(text)) {
+    await tgSend(env, chatId, 'Вкажи групу: /group К-12');
+    return { handled: true };
+  }
+  if (/^\/(stop)(@\S+)?(\s|$)/.test(text)) {
+    if (kv) await kv.delete('tg:' + chatId);
+    await tgSend(env, chatId, 'Відписав. Постів більше не буде.');
+    return { handled: true };
+  }
+  return { handled: false };
+}
+
 async function tgScheduleHash(schedule) {
   return sha256Hex(JSON.stringify(schedule || []));
 }
@@ -649,6 +706,15 @@ export default {
 
     if (pathname.startsWith('/api/')) {
       const q = url.searchParams.toString();
+
+      if (pathname === '/api/tg/webhook' && request.method === 'POST') {
+        const secret = request.headers.get('x-telegram-bot-api-secret-token') || '';
+        if (!env.TG_WEBHOOK_SECRET || secret !== env.TG_WEBHOOK_SECRET) return json({ error: 'Forbidden' }, 403);
+        let update = null;
+        try { update = await request.json(); } catch { return json({ ok: false }, 400); }
+        try { await handleTgUpdate(env, update); } catch (e) {}
+        return json({ ok: true });
+      }
 
       if (pathname === '/api/push/key') {
         return json({ publicKey: VAPID_PUBLIC_KEY });
