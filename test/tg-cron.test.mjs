@@ -61,6 +61,56 @@ sent.length = 0;
 r = await run(env, KYIV_DAY);
 check('без змін — тихо', sent.length, 0);
 
+// 3.5. 200 без масиву schedule — транзит, не скасування
+upstream = { ok: true, status: 200, body: { status: true } };
+sent.length = 0;
+r = await run(env, KYIV_DAY);
+check('битий 200 — тихо', sent.length, 0);
+check('битий 200 — старий пост цілий', [...store.keys()].some((k) => k.startsWith('tgpost:')), true);
+
+// 3.6. той самий набір в іншому порядку — не постимо
+upstream = { ok: true, status: 200, body: { status: true, schedule: [{ pairNumber: 1, time: '8:00-9:00', subject: 'Матан', teacher: 'Іванова', room: '101' }] } };
+sent.length = 0;
+r = await run(env, KYIV_DAY);
+check('той самий хеш — тихо', sent.length, 0);
+
+// 3.7. reorder: дві пари навпаки — той самий зміст, поста нема
+await kv.delete('tgpost:g:К-12:' + '2026-12-01');
+upstream = { ok: true, status: 200, body: { status: true, schedule: [
+  { pairNumber: 1, time: '8:00-9:00', subject: 'А', teacher: 'Т', room: '1' },
+  { pairNumber: 2, time: '9:10-10:10', subject: 'Б', teacher: 'Т', room: '2' },
+] } };
+sent.length = 0;
+r = await run(env, KYIV_DAY);
+check('дві пари — posted', sent.length, 1);
+upstream = { ok: true, status: 200, body: { status: true, schedule: [
+  { pairNumber: 2, time: '9:10-10:10', subject: 'Б', teacher: 'Т', room: '2' },
+  { pairNumber: 1, time: '8:00-9:00', subject: 'А', teacher: 'Т', room: '1' },
+] } };
+sent.length = 0;
+r = await run(env, KYIV_DAY);
+check('reorder — тихо', sent.length, 0);
+
+// 3.8. старі ключі чистяться
+await kv.put('tgpost:g:К-12:2026-11-20', JSON.stringify({ hash: 'old' }));
+await kv.put('tgpending:g:К-12:2026-12-01', JSON.stringify({ hash: 'stale' }));
+upstream = { ok: true, status: 200, body: { status: true, schedule: [{ pairNumber: 1, time: '8:00-9:00', subject: 'А', teacher: 'Т', room: '1' }] } };
+sent.length = 0;
+r = await run(env, KYIV_DAY);
+check('старий tgpost видалено', (await kv.get('tgpost:g:К-12:2026-11-20')), null);
+
+// 3.9. один битий запис не валить інших
+await kv.put('tg:-bad', 'x');
+const realGet = kv.get;
+kv.get = async (k) => { if (k === 'tg:-bad') throw new Error('kv boom'); return realGet(k); };
+upstream = { ok: true, status: 200, body: { status: true, schedule: [{ pairNumber: 7, time: '8:00-9:00', subject: 'Живий', teacher: 'Т', room: '1' }] } };
+await kv.delete('tgpost:g:К-12:2026-12-01');
+sent.length = 0;
+r = await run(env, KYIV_DAY);
+check('сусід posted попри битий запис', sent.length, 1);
+await kv.delete('tg:-bad');
+kv.get = realGet;
+
 // 4. апстрим ліг — тихо, підписка жива
 upstream = { ok: false, status: 502, body: null };
 sent.length = 0;

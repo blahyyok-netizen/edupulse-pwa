@@ -613,7 +613,7 @@ function formatTgTable(data, label, dateISO) {
   const list = (data && Array.isArray(data.schedule) ? data.schedule : []).slice()
     .sort((a, b) => (a.pairNumber || 0) - (b.pairNumber || 0));
   if (!list.length) return head + '\nпар немає';
-  const rows = list.map((x, i) => {
+  let rows = list.map((x, i) => {
     const n = (x.pairNumber !== null && x.pairNumber !== undefined && String(x.pairNumber).trim() !== '') ? x.pairNumber : (i + 1);
     const meta = [];
     if (!tgJunk(x.teacher)) meta.push(x.teacher);
@@ -622,6 +622,8 @@ function formatTgTable(data, label, dateISO) {
     const rep = x.isReplacement ? ' [ЗАМІНА]' : '';
     return n + '  ' + tgTime(x.time) + '  ' + (x.subject || '—') + rep + where;
   });
+  while (rows.join('\n').length > 3800 && rows.length > 1) rows.pop();
+  if (rows.length < list.length) rows.push('\u2026 (ще ' + (list.length - rows.length) + ' пар)');
   return head + '\n<code>' + escTg(rows.join('\n')) + '</code>';
 }
 
@@ -637,7 +639,7 @@ async function tgSend(env, chatId, html) {
   return { ok: res.ok, status: res.status };
 }
 
-const TG_HELP = 'Розклад у чат: один пост на завтра + зміни.<br><br>/group К-12 — підписати цей чат<br>/stop — відписати<br>/help — це повідомлення';
+const TG_HELP = 'Розклад у чат: один пост на завтра + зміни.\n\n/group К-12 — підписати цей чат\n/stop — відписати\n/help — це повідомлення';
 
 async function tgIsAdmin(env, chatId, userId) {
   const token = env && env.TELEGRAM_BOT_TOKEN;
@@ -651,6 +653,20 @@ async function tgIsAdmin(env, chatId, userId) {
   const d = await res.json().catch(() => null);
   const st = d && d.result && d.result.status;
   return st === 'administrator' || st === 'creator';
+}
+
+async function tgGroups(env) {
+  const res = await fetch(ttPhpBase(env) + '/student/getGroups.php', {
+    headers: { 'user-agent': 'okhttp/4.12.0' },
+  }).catch(() => null);
+  if (!res || !res.ok) return null;
+  const data = await res.json().catch(() => null);
+  if (!data || !Array.isArray(data.groups)) return null;
+  return data.groups.flatMap((d) => (d.groups || []).map((g) => String(g)));
+}
+
+function tgAuthorized(env, secret) {
+  return !!(env && env.TG_WEBHOOK_SECRET && secret && secret === env.TG_WEBHOOK_SECRET);
 }
 
 async function handleTgUpdate(env, update) {
@@ -678,6 +694,11 @@ async function handleTgUpdate(env, update) {
       await tgSend(env, chatId, 'Підписку ставить адмін чату.');
       return { handled: true };
     }
+    const known = await tgGroups(env);
+    if (known && !known.some((g) => g.toLowerCase() === key.toLowerCase())) {
+      await tgSend(env, chatId, 'Такої групи не знайшов. Перевір назву.');
+      return { handled: true };
+    }
     if (kv) await kv.put('tg:' + chatId, JSON.stringify({ kind: 'g', key, addedAt: Date.now() }));
     await tgSend(env, chatId, 'Стежу за <b>' + escTg(key) + '</b>. Розклад на завтра кину сюди, як тільки він з\u02bcявиться, зміни — теж.');
     return { handled: true };
@@ -687,6 +708,10 @@ async function handleTgUpdate(env, update) {
     return { handled: true };
   }
   if (/^\/(stop)(@\S+)?(\s|$)/.test(text)) {
+    if (isGroup && !(await tgIsAdmin(env, chatId, userId))) {
+      await tgSend(env, chatId, 'Відписати може адмін чату.');
+      return { handled: true };
+    }
     if (kv) await kv.delete('tg:' + chatId);
     await tgSend(env, chatId, 'Відписав. Постів більше не буде.');
     return { handled: true };
@@ -695,7 +720,12 @@ async function handleTgUpdate(env, update) {
 }
 
 async function tgScheduleHash(schedule) {
-  return sha256Hex(JSON.stringify(schedule || []));
+  const canon = (Array.isArray(schedule) ? schedule : []).map((x) => [
+    x.pairNumber ?? '', x.time || '', x.subject || '',
+    x.teacher || '', x.room || '', x.group || '',
+    x.isReplacement ? 1 : 0,
+  ]).sort((a, b) => ('' + a.join('|') < '' + b.join('|') ? -1 : 1));
+  return sha256Hex(JSON.stringify(canon));
 }
 
 // Хронологія ТГ: чек розкладу на завтра кожні 15 хв, пости тільки по факту.
@@ -706,7 +736,8 @@ async function tgFetchGroupSchedule(env, group, dateApi) {
   }).catch(() => null);
   if (!res || !res.ok) return null;
   const data = await res.json().catch(() => null);
-  return data || null;
+  if (!data || !Array.isArray(data.schedule)) return null;
+  return data;
 }
 
 async function checkTg(env, nowMs) {
@@ -718,8 +749,17 @@ async function checkTg(env, nowMs) {
   td.setUTCDate(td.getUTCDate() + 1);
   const tomorrow = td.toISOString().slice(0, 10);
   const quiet = hour >= 23 || hour < 7;
+  try {
+    const olds = await listKvKeys(kv, 'tgpost:');
+    let n = 0;
+    for (const k of olds) {
+      if (n >= 10) break;
+      if (k.length >= 10 && k.slice(-10) < tomorrow) { await kv.delete(k); n++; }
+    }
+  } catch (e) {}
   const names = await listKvKeys(kv, 'tg:');
   for (const name of names) {
+    try {
     const raw = await kv.get(name);
     if (!raw) continue;
     let sub;
@@ -733,6 +773,7 @@ async function checkTg(env, nowMs) {
     const postKey = 'tgpost:g:' + sub.key + ':' + tomorrow;
     const pendKey = 'tgpending:g:' + sub.key + ':' + tomorrow;
     if (!list.length) {
+      if (await kv.get(pendKey)) await kv.delete(pendKey);
       const prev = await kv.get(postKey);
       if (prev && !quiet) {
         const s = await tgSend(env, chatId, '<b>' + escTg(sub.key) + ' \u00b7 ' + escTg(tomorrow) + '</b>\nПари скасовано.');
@@ -760,6 +801,7 @@ async function checkTg(env, nowMs) {
     out.posted++;
     await kv.put(postKey, JSON.stringify({ hash, postedAt: Date.now() }));
     if (await kv.get(pendKey)) await kv.delete(pendKey);
+    } catch (e) { out.skipped++; continue; }
   }
   return out;
 }
@@ -775,7 +817,7 @@ export default {
 
       if (pathname === '/api/tg/webhook' && request.method === 'POST') {
         const secret = request.headers.get('x-telegram-bot-api-secret-token') || '';
-        if (!env.TG_WEBHOOK_SECRET || secret !== env.TG_WEBHOOK_SECRET) return json({ error: 'Forbidden' }, 403);
+        if (!tgAuthorized(env, secret)) return json({ error: 'Forbidden' }, 403);
         let update = null;
         try { update = await request.json(); } catch { return json({ ok: false }, 400); }
         try { await handleTgUpdate(env, update); } catch (e) {}
@@ -1047,7 +1089,7 @@ export default {
   // Хронологія: перевіряє журнал підписників і шле сповіщення про нові оцінки.
   async scheduled(event, env, ctx) {
     if (!env.PUSH_SUBS) return;
-    try { await checkTg(env, Date.now()); } catch (e) {}
+    try { if (!event.cron || event.cron === '*/15 * * * *') await checkTg(env, Date.now()); } catch (e) {}
     const names = await listKvKeys(env.PUSH_SUBS, PUSH_PREFIX);
     if (!names.length) return;
 

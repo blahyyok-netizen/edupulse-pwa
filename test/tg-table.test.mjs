@@ -35,6 +35,11 @@ check('немає сирих ---', html.includes('---'), false);
 check('порожній день', formatTgTable({ status: true, schedule: [] }, 'К-12', '2026-12-06').includes('пар немає'), true);
 check('довжина < 4000', formatTgTable(two, 'К-12', '2026-12-01').length < 4000, true);
 
+const big = { status: true, schedule: Array.from({ length: 60 }, (_, i) => ({ pairNumber: i + 1, time: '8:00-22:00', subject: 'Дуже довга назва предмета номер ' + (i + 1) + ' з хвостом', teacher: 'Професор Довгопрізвищенко', room: '101' })) };
+const bigHtml = formatTgTable(big, 'К-12', '2026-12-01');
+check('довгий день влізає', bigHtml.length <= 4000, true);
+check('обрізка позначена', bigHtml.includes('…'), true);
+
 // kyivParts
 const kySrc = grab('kyivParts');
 const kyivParts = new Function('nowMs', kySrc + '\nreturn kyivParts(nowMs);');

@@ -15,7 +15,8 @@ function grab(name) {
   if (!found) { console.log('FAIL у worker.js немає функції ' + name); process.exit(1); }
   return found[0];
 }
-const HELPERS = 'const TG_API = \'https://api.telegram.org\';\nconst TG_HELP = \'help\';\n' + grab('escTg') + '\n' + grab('tgJunk') + '\n' + grab('tgTime') + '\n' + grab('formatTgTable') + '\n' + grab('tgSend') + '\n' + grab('tgIsAdmin') + '\n' + grab('handleTgUpdate') + '\n';
+const cgrab = (name) => { const re = new RegExp('\\nconst ' + name + ' = [^;]+;'); const found = re.exec(src); if (!found) { console.log('FAIL у worker.js немає константи ' + name); process.exit(1); } return found[0]; };
+const HELPERS = 'const TG_API = \'https://api.telegram.org\';\nconst TT = \'https://tt.sclnau.com.ua\';\nconst TT_API = \'https://tt-api.sclnau.com.ua\';\n' + cgrab('TG_HELP') + '\n' + grab('tgAuthorized') + '\n' + grab('escTg') + '\n' + grab('tgGroups') + '\n' + grab('tgJunk') + '\n' + grab('tgTime') + '\n' + grab('formatTgTable') + '\n' + grab('tgSend') + '\n' + grab('tgIsAdmin') + '\n' + grab('ttPhpBase') + '\n' + grab('handleTgUpdate') + '\n';
 
 // --- test doubles ---
 const store = new Map();
@@ -35,6 +36,9 @@ globalThis.fetch = async (url, opts) => {
   if (String(url).includes('/sendMessage')) {
     sent.push(JSON.parse(opts.body));
     return { ok: true, status: 200 };
+  }
+  if (String(url).includes('getGroups.php')) {
+    return { ok: true, status: 200, json: async () => ({ groups: [{ faculty: 'Ф', groups: ['К-12'] }] }) };
   }
   return realFetch(url, opts);
 };
@@ -56,17 +60,29 @@ check('не-адміна відхилено', (await kv.get('tg:-999')) === null
 r = await run(env, msg(111, 'private', 111, '/group К-12'));
 check('в особистих без перевірки', (await kv.get('tg:111')) !== null, true);
 
+sent.length = 0;
+r = await run(env, msg(111, 'private', 111, '/group К-99'));
+check('лівої групи нема — запису нема', (await kv.get('tg:111')) === null || JSON.parse(await kv.get('tg:111')).key !== 'К-99', true);
 r = await run(env, msg(111, 'private', 111, '/group'));
 check('без аргументу — підказка, запис цілий', (await kv.get('tg:111')) !== null, true);
 
+sent.length = 0;
+r = await run(env, msg(-5476071237, 'group', 7, '/stop'));
+check('не-адмін не відписує', (await kv.get('tg:-5476071237')) !== null, true);
 r = await run(env, msg(-5476071237, 'group', 1, '/stop'));
-check('відписка чистить', (await kv.get('tg:-5476071237')) === null, true);
+check('адмін відписує', (await kv.get('tg:-5476071237')) === null, true);
 
 r = await run(env, { edited_message: { chat: { id: 1 }, text: 'x' } });
 check('лівий апдейт ігнор', r.handled, false);
 
 r = await run(env, msg(111, 'private', 111, '/start'));
 check('/start — help', r.handled, true);
+check('help без <br>', sent.some((m) => m.text.includes('<br>')), false);
+
+const authFn = new Function('env', 'secret', HELPERS + '\nreturn tgAuthorized(env, secret);');
+check('чужий секрет — ні', authFn({ TG_WEBHOOK_SECRET: 's' }, 'x'), false);
+check('без секрету — ні', authFn({}, 'x'), false);
+check('свій — так', authFn({ TG_WEBHOOK_SECRET: 's' }, 's'), true);
 
 console.log(failed ? '\n' + failed + ' перевірок впало' : '\nУсі перевірки пройдено');
 process.exit(failed ? 1 : 0);
