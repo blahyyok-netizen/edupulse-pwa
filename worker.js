@@ -698,6 +698,72 @@ async function tgScheduleHash(schedule) {
   return sha256Hex(JSON.stringify(schedule || []));
 }
 
+// Хронологія ТГ: чек розкладу на завтра кожні 15 хв, пости тільки по факту.
+// Тихі години 23:00–07:00 за Києвом: зміни копляться в tgpending, вранці йдуть одним постом.
+async function tgFetchGroupSchedule(env, group, dateApi) {
+  const res = await fetch(ttPhpBase(env) + '/student/GetStudent.php?group=' + encodeURIComponent(group) + '&date=' + encodeURIComponent(dateApi), {
+    headers: { 'user-agent': 'okhttp/4.12.0' },
+  }).catch(() => null);
+  if (!res || !res.ok) return null;
+  const data = await res.json().catch(() => null);
+  return data || null;
+}
+
+async function checkTg(env, nowMs) {
+  const out = { checked: 0, posted: 0, skipped: 0 };
+  const kv = env && env.PUSH_SUBS;
+  if (!kv) return out;
+  const { hour, dateISO } = kyivParts(nowMs || Date.now());
+  const td = new Date(dateISO + 'T00:00:00Z');
+  td.setUTCDate(td.getUTCDate() + 1);
+  const tomorrow = td.toISOString().slice(0, 10);
+  const quiet = hour >= 23 || hour < 7;
+  const names = await listKvKeys(kv, 'tg:');
+  for (const name of names) {
+    const raw = await kv.get(name);
+    if (!raw) continue;
+    let sub;
+    try { sub = JSON.parse(raw); } catch (e) { continue; }
+    if (!sub || sub.kind !== 'g' || !sub.key) continue;
+    const chatId = name.slice(3);
+    out.checked++;
+    const data = await tgFetchGroupSchedule(env, sub.key, toApiDate(tomorrow));
+    if (!data) { out.skipped++; continue; }
+    const list = Array.isArray(data.schedule) ? data.schedule : [];
+    const postKey = 'tgpost:g:' + sub.key + ':' + tomorrow;
+    const pendKey = 'tgpending:g:' + sub.key + ':' + tomorrow;
+    if (!list.length) {
+      const prev = await kv.get(postKey);
+      if (prev && !quiet) {
+        const s = await tgSend(env, chatId, '<b>' + escTg(sub.key) + ' \u00b7 ' + escTg(tomorrow) + '</b>\nПари скасовано.');
+        if (s.ok) { out.posted++; await kv.delete(postKey); }
+        else out.skipped++;
+      } else out.skipped++;
+      continue;
+    }
+    const hash = await tgScheduleHash(list);
+    const prevRaw = await kv.get(postKey);
+    let prevHash = null;
+    try { prevHash = prevRaw ? JSON.parse(prevRaw).hash : null; } catch (e) {}
+    if (prevHash === hash) {
+      if (await kv.get(pendKey)) await kv.delete(pendKey);
+      out.skipped++;
+      continue;
+    }
+    if (quiet) {
+      await kv.put(pendKey, JSON.stringify({ hash }));
+      out.skipped++;
+      continue;
+    }
+    const s = await tgSend(env, chatId, formatTgTable(data, sub.key, tomorrow));
+    if (!s.ok) { out.skipped++; continue; }
+    out.posted++;
+    await kv.put(postKey, JSON.stringify({ hash, postedAt: Date.now() }));
+    if (await kv.get(pendKey)) await kv.delete(pendKey);
+  }
+  return out;
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -981,6 +1047,7 @@ export default {
   // Хронологія: перевіряє журнал підписників і шле сповіщення про нові оцінки.
   async scheduled(event, env, ctx) {
     if (!env.PUSH_SUBS) return;
+    try { await checkTg(env, Date.now()); } catch (e) {}
     const names = await listKvKeys(env.PUSH_SUBS, PUSH_PREFIX);
     if (!names.length) return;
 

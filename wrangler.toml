@@ -12,4 +12,4 @@ binding = "PUSH_SUBS"
 id = "b67009a3d60e4107bc0b2730ccd31cf7"
 
 [triggers]
-crons = ["23,53 * * * *"]
+crons = ["23,53 * * * *", "*/15 * * * *"]
