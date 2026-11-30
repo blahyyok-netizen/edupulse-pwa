@@ -8,6 +8,8 @@ const LS = {
   parentTtl: 'ep_parent_ttl', parentLabel: 'ep_parent_label', parentSeen: 'ep_parent_seen',
   journalMode: 'ep_journal_mode',
   pushKind: 'ep_push_kind', pushEndpoint: 'ep_push_endpoint',
+  payGroup: 'ep_pay_group',
+  payLast: 'ep_pay_last', payFirst: 'ep_pay_first',
   sched: (k, d) => 'ep_sched_' + k + '_' + d,
   journal: 'ep_journal',
   journalParent: 'ep_journal_parent',
@@ -264,7 +266,9 @@ function toast(msg, kind) {
 function applyTheme(t) {
   document.documentElement.setAttribute('data-theme', t);
   localStorage.setItem(LS.theme, t);
-  $('themeBtn').textContent = t === 'dark' ? '🌙' : '☀️';
+  $('themeBtn').innerHTML = t === 'dark'
+    ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg>'
+    : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
 }
 
 function setView(name) {
@@ -312,6 +316,7 @@ function fillWho(select, withFaculties) {
     '<option value="' + esc(it.value) + '"' + (it.value === cur ? ' selected' : '') + '>' + esc(it.label) + '</option>'
   ).join('');
   if (isTeacher) {
+    if (select.value) localStorage.setItem(LS.teacher, select.value);
     select.onchange = () => { localStorage.setItem(LS.teacher, select.value); state.selectedDate = null; renderSchedule(); };
   } else {
     select.onchange = () => { localStorage.setItem(LS.group, select.value); state.selectedDate = null; renderSchedule(); };
@@ -326,72 +331,67 @@ function renderCalendar() {
   const box = $('calBox');
   if (!box) return;
   const avail = new Set(state.availableDates || []);
-  const selected = state.selectedDate || todayISO();
-  const todayStr = todayISO();
-
-  if (state.calY == null) {
-    const b = new Date(selected + 'T00:00:00');
-    state.calY = b.getFullYear();
-    state.calM = b.getMonth();
-  }
-  const y = state.calY, m = state.calM;
-  const first = new Date(y, m, 1);
-  const offset = (first.getDay() + 6) % 7;
-  const cells = [];
-  for (let i = 0; i < offset; i++) cells.push(new Date(y, m, 1 - (offset - i)));
-  for (let i = 1; i <= new Date(y, m + 1, 0).getDate(); i++) cells.push(new Date(y, m, i));
-  while (cells.length % 7 !== 0) {
-    const last = cells[cells.length - 1];
-    cells.push(new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1));
-  }
-
-  box.innerHTML =
-    '<div class="cal-head"><button class="cal-nav" id="calPrev" aria-label="Назад">&#8249;</button>' +
-    '<div class="cal-title" id="calTitle">' + MONTHS[m] + ' ' + y + '</div>' +
+  const selIso = state.selectedDate || todayISO();
+  if (state.weekAnchor == null) state.weekAnchor = selIso;
+  const anchor = new Date(state.weekAnchor + 'T00:00:00');
+  const dow = (anchor.getDay() + 6) % 7;
+  const mon = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate() - dow);
+  const days = [];
+  for (let i = 0; i < 7; i++) days.push(new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i));
+  const isoOfD = (d) => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+  const WD = ['Пн','Вт','Ср','Чт','Пт','Сб','Нд'];
+  const MN = ['січ','лют','бер','квіт','трав','черв','лип','серп','вер','жовт','лист','груд'];
+  const first = days[0], last = days[6];
+  const range = first.getDate() + ' ' + MN[first.getMonth()] + ' – ' + last.getDate() + ' ' + MN[last.getMonth()];
+  const today = todayISO();
+  box.innerHTML = '<div class="cal-week-head"><button class="cal-nav" id="calPrev" aria-label="Попередній тиждень">‹</button>' +
+    '<button class="cal-title" id="calRange">' + range + '</button>' +
     '<button class="cal-today" id="calToday">Сьогодні</button>' +
-    '<button class="cal-nav" id="calNext" aria-label="Вперед">&#8250;</button></div>' +
-    '<div class="cal-wd">' + WD.map((w) => '<span>' + w + '</span>').join('') + '</div>' +
-    '<div class="cal-grid">' + cells.map((d) => {
-      const iso = isoOf(d);
-      const cls = ['cal-cell'];
-      if (d.getMonth() !== m) cls.push('dim');
-      if (avail.has(iso)) cls.push('has');
-      if (iso === todayStr) cls.push('today');
-      if (iso === selected) cls.push('active');
-      return '<div class="' + cls.join(' ') + '" data-d="' + iso + '">' + d.getDate() + '</div>';
+    '<button class="cal-nav" id="calNext" aria-label="Наступний тиждень">›</button></div>' +
+    '<div class="cal-week">' + days.map((d, i) => {
+      const iso = isoOfD(d);
+      const has = avail.has(iso);
+      const cls = 'date-chip' + (iso === selIso ? ' active' : '') + (iso === today ? ' today' : '') + (has ? ' has' : ' dim');
+      return '<button class="' + cls + '" data-d="' + iso + '"' + (has ? '' : ' disabled') + '><b>' + d.getDate() + '</b><small>' + WD[i] + '</small>' + (has ? '<i class="dot"></i>' : '') + '</button>';
     }).join('') + '</div>';
-
   $('calPrev').onclick = () => {
-    if (state.calM === 0) { state.calM = 11; state.calY--; } else { state.calM--; }
+    const d = new Date(state.weekAnchor + 'T00:00:00');
+    d.setDate(d.getDate() - 7);
+    state.weekAnchor = isoOfD(d);
     renderCalendar();
   };
   $('calNext').onclick = () => {
-    if (state.calM === 11) { state.calM = 0; state.calY++; } else { state.calM++; }
-    renderCalendar();
-  };
-  $('calTitle').onclick = () => {
-    const b = new Date((state.selectedDate || todayISO()) + 'T00:00:00');
-    state.calY = b.getFullYear();
-    state.calM = b.getMonth();
+    const d = new Date(state.weekAnchor + 'T00:00:00');
+    d.setDate(d.getDate() + 7);
+    state.weekAnchor = isoOfD(d);
     renderCalendar();
   };
   $('calToday').onclick = () => {
     const iso = todayISO();
     state.selectedDate = iso;
-    const b = new Date(iso + 'T00:00:00');
-    state.calY = b.getFullYear();
-    state.calM = b.getMonth();
+    state.weekAnchor = iso;
     renderSchedule();
   };
-  box.querySelectorAll('.cal-cell').forEach((c) => c.onclick = () => {
+  $('calRange').onclick = () => {
+    state.weekAnchor = selIso;
+    renderCalendar();
+  };
+  box.querySelectorAll('.date-chip[data-d]').forEach((c) => c.onclick = () => {
+    if (c.disabled) return;
     const iso = c.dataset.d;
-    if (iso === state.selectedDate) return;
     state.selectedDate = iso;
-    const b = new Date(iso + 'T00:00:00');
-    state.calY = b.getFullYear();
-    state.calM = b.getMonth();
+    state.weekAnchor = iso;
     renderSchedule();
   });
+  // колесо миші на ПК гортає тижні
+  box.onwheel = (e) => {
+    if (Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
+    e.preventDefault();
+    const d = new Date(state.weekAnchor + 'T00:00:00');
+    d.setDate(d.getDate() + (e.deltaY > 0 ? 7 : -7));
+    state.weekAnchor = isoOfD(d);
+    renderCalendar();
+  };
 }
 
 // Читання кешу без видалення: прострочений запис ще знадобиться як запасний,
@@ -451,7 +451,14 @@ async function renderSchedule() {
 
   const list = await fetchDates();
   const today = todayISO();
-  const sel = state.selectedDate || pickDate(list, today);
+  let sel = state.selectedDate || pickDate(list, today);
+  if (!state.selectedDate && sel === today) {
+    const nowH = new Date();
+    if (nowH.getHours() * 60 + nowH.getMinutes() >= 15 * 60) {
+      const ti = list.indexOf(today);
+      if (ti >= 0 && ti < list.length - 1) sel = list[ti + 1];
+    }
+  }
   state.selectedDate = sel;
   state.availableDates = list;
   renderCalendar();
@@ -497,17 +504,32 @@ function drawSchedule(data, fromCache) {
   const nowMin = now.getHours() * 60 + now.getMinutes();
   const isToday = state.selectedDate === todayISO();
 
-  el.innerHTML = data.schedule
-    .slice()
-    .sort((a, b) => (a.pairNumber || 0) - (b.pairNumber || 0))
-    .map((p) => {
-      const t = pairMinutes(p.time);
-      const isNow = isToday && t && nowMin >= t.start && nowMin < t.end;
-      const isNext = isToday && t && !isNow && t.start > nowMin;
-      return '<div class="card pair' + (isNow ? ' now' : '') + (isNext ? ' next' : '') + '">' +
-        '<div class="pair-num">' + esc(p.pairNumber || '?') + '<small>' + esc(p.time || '') + '</small></div>' +
-        '<div class="pair-body"><div class="pair-subject">' + esc(p.subject || '—') + '</div>' +
-        '<div class="pair-meta">' + esc(p.teacher || '') + (p.room ? ' · ауд. ' + esc(p.room) : '') + (p.group ? ' · ' + esc(p.group) : '') + '</div>' +
+  const sorted = data.schedule.slice().sort((a, b) => (a.pairNumber || 0) - (b.pairNumber || 0));
+  let nextIdx = -1;
+  if (isToday) {
+    for (let i = 0; i < sorted.length; i++) {
+      const tt = pairMinutes(sorted[i].time);
+      if (tt && nowMin < tt.start) { nextIdx = i; break; }
+    }
+  }
+  el.innerHTML = sorted
+    .map((p, idx) => {
+      const t0 = pairMinutes(p.time);
+      const isNow = isToday && t0 && nowMin >= t0.start && nowMin < t0.end;
+      const num = (p.pairNumber !== null && p.pairNumber !== undefined && String(p.pairNumber).trim() !== '') ? p.pairNumber : (idx + 1);
+      const wm = esc(num);
+      const fmtT = (t) => String(t || '').replace(/-/g, '–').replace(/\b(\d):/g, '0$1:');
+      const timeLine = esc(fmtT(p.time)) + ' · ' + num + ' пара';
+      const junk = (v) => { const t = String(v || '').trim(); return !t || /^[-—–.·*…]+$/.test(t); };
+      const isGhost = junk(p.teacher) && junk(p.room) && /залік|зачет/i.test(p.subject || '');
+      const headHtml = isGhost
+        ? '<div class="pair-body"><div class="pair-subject">' + esc(p.subject || 'Здача заліків') + '</div><div class="pair-meta">Кабінет не уточнено</div>'
+        : '<div class="pair-body"><div class="pair-subject">' + esc(p.subject || '—') + '</div>' +
+        (() => { const mp = []; if (!junk(p.teacher)) mp.push(esc(p.teacher)); if (!junk(p.room)) mp.push('ауд. ' + esc(p.room)); if (p.group && !junk(p.group)) mp.push(esc(p.group)); return mp.length ? '<div class="pair-meta">' + mp.join(' · ') + '</div>' : ''; })();
+      return '<div class="card pair' + (isNow ? ' now' : '') + (idx === nextIdx ? ' next' : '') + '">' +
+        (wm ? '<span class="pair-wm" aria-hidden="true">' + wm + '</span>' : '') +
+        headHtml +
+        (p.time || p.pairNumber ? '<div class="pair-time">' + timeLine + '</div>' : '') +
         (p.isReplacement ? '<span class="tag rep">заміна</span>' : '') +
         (isNow ? '<span class="tag live">зараз</span>' : '') + '</div></div>';
     }).join('');
@@ -637,9 +659,9 @@ function signInDomainError() {
 function domainBlockedText(host) {
   const h = host || location.hostname;
   if (h === '127.0.0.1' || h === '::1' || h === '[::1]') {
-    return 'Локально Firebase дозволяє вхід лише з домену localhost — відкрийте застосунок за http://localhost:8799';
+    return 'Локально відкрийте http://localhost:' + (location.port || '8787') + ' (127.0.0.1 Firebase не вважає за localhost)';
   }
-  return 'Домен ' + h + ' не дозволений у Firebase-проєкті коледжу, тож Firebase не віддасть подію входу. Додайте цей домен у Firebase Console → Authentication → Settings → Authorized domains — після цього вхід працюватиме без змін у коді';
+  return 'Вхід заблоковано на боці Google (400 origin_mismatch). Це не баг застосунку: OAuth-клієнт коледжу не знає цей origin. Адміну треба в Google Cloud Console → APIs → Credentials → OAuth-клієнт 510124052044… → Authorized JavaScript origins додати: https://edupulse-main.firebaseapp.com, https://' + h + ' — і в Firebase Console → Authentication → Settings → Authorized domains додати ' + h + '. Розклад при цьому працює без входу';
 }
 
 function firebaseErrorText(e) {
@@ -648,7 +670,7 @@ function firebaseErrorText(e) {
   if (code === 'auth/popup-blocked') return 'Браузер заблокував вікно входу — дозвольте спливаючі вікна';
   if (code === 'ep-domain-not-allowed') return domainBlockedText(e.domain || location.hostname);
   if (code === 'auth/popup-closed-by-user') return 'Вхід не завершено — спробуйте ще раз';
-  if (code === 'auth/unauthorized-domain') return domainBlockedText(location.hostname);
+  if (code === 'auth/unauthorized-domain' || (e && e.message && String(e.message).includes('origin_mismatch'))) return domainBlockedText(location.hostname);
   if (code === 'auth/network-request-failed') return 'Немає звʼязку з сервером авторизації';
   if (e && e.details) return e.details;
   return 'Не вдалося увійти через Google';
@@ -775,7 +797,7 @@ function journalHead() {
   return '<div class="row" style="align-items:center;margin-bottom:0">' +
     '<span class="muted small" id="whoami">' + esc(state.email || 'Ви увійшли') + '</span>' +
     '<button id="logoutBtn" class="btn ghost small-btn" style="margin-left:auto">Вийти</button></div>' +
-    '<div class="row" style="margin-top:16px;margin-bottom:0"><button id="pushBtn" class="btn ghost block">🔔 Увімкнути сповіщення</button></div>' +
+    '<div class="row" style="margin-top:16px;margin-bottom:0"><button id="pushBtn" class="btn ghost block">Увімкнути сповіщення</button></div>' +
     '<div class="muted small" id="pushHint" style="margin-top:6px"></div>';
 }
 
@@ -992,7 +1014,7 @@ function accessCardHtml(opts) {
   // тому відлік стоїть біля шкали, а дії — в один рядок.
   return '<div class="access-card" id="accessCard" data-state="' + s.status + '">' +
     '<div class="access-top">' +
-      '<div class="access-avatar" aria-hidden="true">' + (state.parentLabel ? '🎓' : '👪') + '</div>' +
+      '<div class="access-avatar" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/></svg></div>' +
       '<div class="access-id">' +
         '<div class="access-name" id="accessName">' + esc(name) + '</div>' +
         '<div class="access-sub" id="accessSub">' + (seen ? 'Оновлено ' + esc(seen) : 'Запам’ятано на цьому пристрої') + '</div>' +
@@ -1005,7 +1027,7 @@ function accessCardHtml(opts) {
     '</div>' +
     '<div class="access-foot">' +
       '<button id="accessRenew" class="btn tonal small-btn">Оновити доступ</button>' +
-      '<button id="pPushBtn" class="btn ghost small-btn access-push-btn" data-icon="1" aria-label="Сповіщення про нові оцінки">🔔</button>' +
+      '<button id="pPushBtn" class="btn ghost small-btn access-push-btn" data-icon="1" aria-label="Сповіщення про нові оцінки">Увімк</button>' +
       '<button id="parentUnlink" class="btn ghost small-btn">Відв’язати</button>' +
     '</div>' +
     '<div class="muted small access-push-hint" id="pPushHint" hidden></div>' +
@@ -1017,13 +1039,13 @@ function accessCardHtml(opts) {
 function accessOutHtml(expired, opts) {
   return '<div class="card access-out" id="accessOut">' +
     '<div class="access-out-head">' +
-      '<span class="access-out-icon" aria-hidden="true">' + (expired ? '⌛' : '👪') + '</span>' +
+      '<span class="access-out-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/></svg></span>' +
       '<div><b>' + (expired ? 'Доступ завершився' : 'Журнал без Google') + '</b>' +
       '<div class="muted small">' + (expired
         ? 'Збережені оцінки лишилися нижче. Відскануйте новий QR — журнал оновиться сам.'
         : 'Відскануйте QR один раз — журнал запам’ятається на цьому пристрої й відкриватиметься сам, без входу Google.') + '</div></div>' +
     '</div>' +
-    '<div class="access-out-note muted small">Студент відкриває застосунок коледжу на Android → «Для батьків» → показує QR. Код діє кілька хвилин, тому скануйте одразу, як його побачили.</div>' +
+    '<div class="access-out-note muted small">Код показує студент зі свого Android-застосунку. Діє кілька хвилин.</div>' +
     '<div class="scanner-slot"></div>' +
     (expired && state.parentLabel ? '<div class="access-out-who muted small">Останній журнал: <b>' + esc(state.parentLabel) + '</b></div>' : '') +
     (opts && opts.studentSwitch ? '<button id="journalGoogleSwitch" class="access-switch">Ви студент? Увійти через Google →</button>' : '') +
@@ -1031,7 +1053,7 @@ function accessOutHtml(expired, opts) {
 }
 
 function scanCard() {
-  return '<div class="row" style="margin:14px 0 0"><button id="scanBtn" class="btn block">📷 Сканувати камерою</button></div>' +
+  return '<div class="row" style="margin:14px 0 0"><button id="scanBtn" class="btn block">Сканувати камерою</button></div>' +
     '<video id="scanVideo" class="scan-video" playsinline muted></video>' +
     '<div class="muted small" id="scanHint" style="margin-top:6px"></div>' +
     '<div class="row" style="margin:14px 0 0"><input id="codeInput" class="input" placeholder="…або вставте код із QR" aria-label="Код із QR" autocomplete="off" autocapitalize="off" spellcheck="false"></div>' +
@@ -1218,7 +1240,7 @@ async function startScan() {
     });
   } catch (e) {
     btn.disabled = false;
-    btn.textContent = '📷 Сканувати камерою';
+    btn.textContent = 'Сканувати камерою';
     scanHint('Камера недоступна (' + ((e && e.name) || 'помилка') + '). Дозвольте доступ у браузері або вставте код у поле нижче.');
     return;
   }
@@ -1236,7 +1258,7 @@ async function startScan() {
   video.srcObject = scan.stream;
   video.classList.add('on');
   await video.play().catch(() => { });
-  btn.textContent = '⏹ Припинити';
+  btn.textContent = 'Зупинити';
   btn.disabled = false;
   scanHint('Наведіть на QR — журнал відкриється сам.');
   await startScanLoop(seq);
@@ -1254,7 +1276,7 @@ function stopScan() {
     scan.video.classList.remove('on');
   }
   const btn = $('scanBtn');
-  if (btn) { btn.disabled = false; btn.textContent = '📷 Сканувати камерою'; }
+  if (btn) { btn.disabled = false; btn.textContent = 'Сканувати камерою'; }
 }
 
 // Chrome/Android розпізнає QR сам; iOS Safari — ні, тому для нього тягаємо jsQR.
@@ -1421,7 +1443,7 @@ async function fetchParentJournal(el) {
   const sub = $('accessSub');
   if (sub) sub.textContent = 'Оновлено ' + seenText();
   const avatar = document.querySelector('.access-avatar');
-  if (avatar && state.parentLabel) avatar.textContent = '🎓';
+  if (avatar && state.parentLabel) avatar.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/></svg>';
 }
 
 // --- Сповіщення (Web Push) ---
@@ -1492,20 +1514,20 @@ function drawPushRow(kind) {
   let hint = '';
   if (!push.supported) {
     btn.disabled = true;
-    label = '🔕 Сповіщення недоступні';
+    label = 'Сповіщення недоступні';
     hint = 'Браузер не підтримує push. На iPhone додайте сайт на головний екран (Safari → «Поділитися» → «На екран “Домів”») і відкривайте звідти.';
   } else if (isIos() && !isStandalone()) {
     btn.disabled = true;
-    label = '🔕 Сповіщення недоступні';
+    label = 'Сповіщення недоступні';
     hint = 'На iPhone сповіщення працюють лише у встановленому застосунку: «Поділитися» → «На екран “Домів”», далі відкривайте застосунок звідти.';
   } else if (Notification.permission === 'denied') {
     btn.disabled = true;
-    label = '🔕 Сповіщення заборонені';
+    label = 'Сповіщення заборонені';
     hint = 'Дозвіл на сповіщення можна повернути в налаштуваннях сайту в браузері.';
   } else {
     const ready = pushReady(kind);
     btn.disabled = !ready && !on;
-    label = on ? '🔕 Вимкнути сповіщення' : '🔔 Увімкнути сповіщення';
+    label = on ? 'Вимкнути сповіщення' : 'Увімкнути сповіщення';
     if (!ready) {
       hint = kind === 'parent'
         ? 'Спершу відскануйте QR — інакше немає чий журнал перевіряти.'
@@ -1521,7 +1543,7 @@ function drawPushRow(kind) {
   if (btn.dataset.icon) {
     btn.title = label;
     btn.setAttribute('aria-label', label);
-    btn.textContent = label.slice(0, 2);
+    btn.textContent = on ? 'Вимк' : 'Увімк';
     btn.classList.toggle('is-on', on && !btn.disabled);
   } else {
     btn.textContent = label;
@@ -1535,13 +1557,16 @@ async function pushRegistration() {
   return Promise.race([ready, timeout]);
 }
 
+let pushUnknown = false;
 async function refreshPushState() {
   if (!push.supported) { drawPushRow('student'); drawPushRow('parent'); return; }
   try {
     const reg = await pushRegistration();
     push.subscription = await reg.pushManager.getSubscription();
+    pushUnknown = false;
   } catch (e) {
     push.subscription = null;
+    pushUnknown = true;
   }
   drawPushRow('student');
   drawPushRow('parent');
@@ -1696,9 +1721,9 @@ function drawContacts(data, fromCache) {
     (d.items || []).map((p) =>
       '<div class="person"><div class="n">' + esc(p.name) + '</div>' +
       (p.position ? '<div class="p">' + esc(p.position) + (p.room ? ' · каб. ' + esc(p.room) : '') + '</div>' : '') +
-      (p.phone ? '<a href="tel:' + esc(p.phone) + '">📞 ' + esc(p.phone) + '</a>' : '') +
-      (p.mobile ? '<a href="tel:' + esc(p.mobile) + '">📱 ' + esc(p.mobile) + '</a>' : '') +
-      (p.email ? '<a href="mailto:' + esc(p.email.trim()) + '">✉️ ' + esc(p.email.trim()) + '</a>' : '') + '</div>'
+      (p.phone ? '<a href="tel:' + esc(p.phone) + '">' + esc(p.phone) + '</a>' : '') +
+      (p.mobile ? '<a href="tel:' + esc(p.mobile) + '">' + esc(p.mobile) + '</a>' : '') +
+      (p.email ? '<a href="mailto:' + esc(p.email.trim()) + '">' + esc(p.email.trim()) + '</a>' : '') + '</div>'
     ).join('') + '</div></div>'
   ).join('') + (fromCache ? '<div class="empty small">показано з кешу</div>' : '');
   el.querySelectorAll('.dept-head').forEach((h) => h.onclick = () => h.parentElement.classList.toggle('open'));
@@ -1725,9 +1750,9 @@ function drawPayments(data) {
   const list = (data && Array.isArray(data.payments)) ? data.payments : [];
   if (!list.length) { empty(el, 'Реквізити недоступні'); return; }
   el.innerHTML = list.map((p) => {
-    const group = localStorage.getItem(LS.group) || '___';
-    const last = localStorage.getItem(LS.lastName) || '___';
-    const first = localStorage.getItem(LS.firstName) || '___';
+    const group = localStorage.getItem(LS.payGroup) || localStorage.getItem(LS.group) || '___';
+    const last = localStorage.getItem(LS.payLast) || localStorage.getItem(LS.lastName) || '___';
+    const first = localStorage.getItem(LS.payFirst) || localStorage.getItem(LS.firstName) || '___';
     const purpose = String(p.purpose || '').replace(/%lastname%/g, last).replace(/%firstname%/g, first).replace(/%group%/g, group);
     return '<div class="card"><div class="pay-title">' + esc(p.title) + '</div>' +
       '<div class="pay-line">Одержувач: <b>' + esc(p.recipient) + '</b></div>' +
@@ -1743,7 +1768,7 @@ function drawPayments(data) {
     } catch (e) { }
     // «готово ✓» без перевірки — це брехня: буфер може бути заборонений.
     if (!ok) { toast('Не вдалося скопіювати — видіть текст вручну', 'err'); return; }
-    b.textContent = 'готово ✓';
+    b.textContent = 'готово';
     setTimeout(() => { b.textContent = 'копія'; }, 1200);
   });
 }
@@ -1751,17 +1776,17 @@ function drawPayments(data) {
 function renderPayWho() {
   const el = $('payWho');
   if (!el) return;
-  const g = localStorage.getItem(LS.group) || '';
-  const l = localStorage.getItem(LS.lastName) || '';
-  const f = localStorage.getItem(LS.firstName) || '';
+  const g = localStorage.getItem(LS.payGroup) || localStorage.getItem(LS.group) || '';
+  const l = localStorage.getItem(LS.payLast) || localStorage.getItem(LS.lastName) || '';
+  const f = localStorage.getItem(LS.payFirst) || localStorage.getItem(LS.firstName) || '';
   el.innerHTML =
     '<div class="section-title" style="margin-top:0">Дані для призначення платежу</div>' +
     '<div class="row"><input id="pGroup" class="input" placeholder="Група" value="' + esc(g) + '"></div>' +
     '<div class="row"><input id="pLast" class="input" placeholder="Прізвище" value="' + esc(l) + '"><input id="pFirst" class="input" placeholder="Ім\'я" value="' + esc(f) + '"></div>';
   const save = () => {
-    localStorage.setItem(LS.group, $('pGroup').value.trim());
-    localStorage.setItem(LS.lastName, $('pLast').value.trim());
-    localStorage.setItem(LS.firstName, $('pFirst').value.trim());
+    localStorage.setItem(LS.payGroup, $('pGroup').value.trim());
+    localStorage.setItem(LS.payLast, $('pLast').value.trim());
+    localStorage.setItem(LS.payFirst, $('pFirst').value.trim());
     if (state.payments) drawPayments(state.payments);
   };
   ['pGroup', 'pLast', 'pFirst'].forEach((id) => { $(id).oninput = save; });
@@ -1780,6 +1805,7 @@ async function route() {
   const raw = hash.replace('#/', '').split('/')[0];
   // Невідома адреса має показати розклад, а не порожній екран без жодного рендера.
   const name = VIEWS.includes(raw) ? raw : 'schedule';
+  if (!VIEWS.includes(raw) && location.hash !== '#/schedule') history.replaceState(null, '', '#/schedule');
   // Камера не повинна світитися, коли екрана зі сканером уже немає. Сканер
   // живе і в «Журналі» (поновлення доступу), тож перевіряємо обидва.
   if (name !== 'parent' && name !== 'journal') unmountScanner();
