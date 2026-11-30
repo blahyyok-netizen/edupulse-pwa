@@ -16,7 +16,7 @@ function grab(name) {
   return found[0];
 }
 const cgrab = (name) => { const re = new RegExp('\\nconst ' + name + ' = [^;]+;'); const found = re.exec(src); if (!found) { console.log('FAIL у worker.js немає константи ' + name); process.exit(1); } return found[0]; };
-const HELPERS = 'const TG_API = \'https://api.telegram.org\';\nconst TT = \'https://tt.sclnau.com.ua\';\nconst TT_API = \'https://tt-api.sclnau.com.ua\';\n' + cgrab('TG_HELP') + '\n' + grab('tgAuthorized') + '\n' + grab('escTg') + '\n' + grab('tgGroups') + '\n' + grab('tgJunk') + '\n' + grab('tgTime') + '\n' + grab('formatTgTable') + '\n' + grab('tgSend') + '\n' + grab('tgIsAdmin') + '\n' + grab('ttPhpBase') + '\n' + grab('kyivParts') + '\n' + grab('toApiDate') + '\n' + grab('tgFetchGroupSchedule') + '\n' + grab('handleTgUpdate') + '\n';
+const HELPERS = 'const TG_API = \'https://api.telegram.org\';\nconst TT = \'https://tt.sclnau.com.ua\';\nconst TT_API = \'https://tt-api.sclnau.com.ua\';\n' + cgrab('TG_HELP') + '\n' + grab('tgAuthorized') + '\n' + grab('escTg') + '\nconst TG_WD = [\'нд\',\'пн\',\'вт\',\'ср\',\'чт\',\'пт\',\'сб\'];\n' + grab('tgHeadDate') + '\n' + grab('tgGroups') + '\n' + grab('tgJunk') + '\n' + grab('tgTime') + '\n' + grab('formatTgTable') + '\n' + grab('tgSend') + '\n' + grab('tgIsAdmin') + '\n' + grab('ttPhpBase') + '\n' + grab('kyivParts') + '\n' + grab('toApiDate') + '\n' + grab('tgFetchGroupSchedule') + '\n' + grab('handleTgUpdate') + '\n';
 
 // --- test doubles ---
 const store = new Map();
@@ -94,6 +94,11 @@ await kv.delete('tg:111');
 sent.length = 0;
 r = await run(env, msg(111, 'private', 111, '/today'));
 check('/today без підписки — підказка', sent.some((m) => m.text.includes('/group')), true);
+
+await run(env, msg(111, 'private', 111, '/group К-12'));
+sent.length = 0;
+r = await run(env, msg(111, 'private', 111, '/tomorrow'));
+check('/tomorrow — пост', sent.some((m) => m.text.includes('Матан')), true);
 
 console.log(failed ? '\n' + failed + ' перевірок впало' : '\nУсі перевірки пройдено');
 process.exit(failed ? 1 : 0);

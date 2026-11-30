@@ -608,24 +608,35 @@ function tgTime(t) {
 
 // Таблиця — моноширинний блок, HTML-режим Телеграма. Порожній день — короткий рядок,
 // рішення мовчати приймає крон, а не форматер.
+const TG_WD = ['нд', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+
+function tgHeadDate(dateISO) {
+  const d = new Date((dateISO || '') + 'T00:00:00Z');
+  if (isNaN(d)) return String(dateISO || '');
+  return TG_WD[d.getUTCDay()] + ' ' + String(d.getUTCDate()).padStart(2, '0') + '.' + String(d.getUTCMonth() + 1).padStart(2, '0');
+}
+
 function formatTgTable(data, label, dateISO) {
-  const head = '<b>' + escTg(label || '') + ' \u00b7 ' + escTg(dateISO || '') + '</b>';
+  const head = '<b>' + escTg(label || '') + ' \u00b7 ' + escTg(tgHeadDate(dateISO)) + '</b>';
   const list = (data && Array.isArray(data.schedule) ? data.schedule : []).slice()
     .sort((a, b) => (a.pairNumber || 0) - (b.pairNumber || 0));
   if (!list.length) return head + '\nпар немає';
-  let rows = list.map((x, i) => {
+  const div = '\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500';
+  let blocks = list.map((x, i) => {
     const n = (x.pairNumber !== null && x.pairNumber !== undefined && String(x.pairNumber).trim() !== '') ? x.pairNumber : (i + 1);
     const meta = [];
     if (!tgJunk(x.teacher)) meta.push(x.teacher);
     if (!tgJunk(x.room)) meta.push('ауд. ' + x.room);
-    const where = meta.length ? ' (' + meta.join(', ') + ')' : ' (Кабінет не уточнено)';
+    const where = meta.length ? meta.join(' \u00b7 ') : 'Кабінет не уточнено';
     const rep = x.isReplacement ? ' [ЗАМІНА]' : '';
-    return n + '  ' + tgTime(x.time) + '  ' + (x.subject || '—') + rep + where;
+    return n + ' \u00b7 ' + tgTime(x.time) + ' \u00b7 ' + (x.subject || '—') + rep + '\n   ' + where;
   });
-  while (rows.join('\n').length > 3800 && rows.length > 1) rows.pop();
-  if (rows.length < list.length) rows.push('\u2026 (ще ' + (list.length - rows.length) + ' пар)');
-  return head + '\n<code>' + escTg(rows.join('\n')) + '</code>';
+  let tail = '';
+  while (blocks.length > 1 && (blocks.join('\n' + div + '\n').length > 3800)) blocks.pop();
+  if (blocks.length < list.length) tail = '\n' + div + '\n\u2026 (ще ' + (list.length - blocks.length) + ' пар)';
+  return head + '\n<pre>' + escTg(blocks.join('\n' + div + '\n') + tail) + '</pre>';
 }
+
 
 async function tgSend(env, chatId, html) {
   const token = env && env.TELEGRAM_BOT_TOKEN;
@@ -639,7 +650,7 @@ async function tgSend(env, chatId, html) {
   return { ok: res.ok, status: res.status };
 }
 
-const TG_HELP = 'Розклад у чат: один пост на завтра + зміни.\n\n/group К-12 — підписати цей чат\n/today — розклад на сьогодні\n/stop — відписати\n/help — це повідомлення';
+const TG_HELP = 'Розклад у чат: один пост на завтра + зміни.\n\n/group К-12 — підписати цей чат\n/today — розклад на сьогодні\n/tomorrow — розклад на завтра\n/stop — відписати\n/help — це повідомлення';
 
 async function tgIsAdmin(env, chatId, userId) {
   const token = env && env.TELEGRAM_BOT_TOKEN;
@@ -707,7 +718,7 @@ async function handleTgUpdate(env, update) {
     await tgSend(env, chatId, 'Вкажи групу: /group К-12');
     return { handled: true };
   }
-  const tm = text.match(/^\/(today)(@\S+)?(\s|$)/);
+  const tm = text.match(/^\/(today|tomorrow)(@\S+)?(\s|$)/);
   if (tm) {
     let sub = null;
     if (kv) { try { sub = JSON.parse(await kv.get('tg:' + chatId)); } catch (e) {} }
@@ -716,9 +727,15 @@ async function handleTgUpdate(env, update) {
       return { handled: true };
     }
     const { dateISO } = kyivParts(Date.now());
-    const data = await tgFetchGroupSchedule(env, sub.key, toApiDate(dateISO));
+    let target = dateISO;
+    if (tm[1] === 'tomorrow') {
+      const d = new Date(dateISO + 'T00:00:00Z');
+      d.setUTCDate(d.getUTCDate() + 1);
+      target = d.toISOString().slice(0, 10);
+    }
+    const data = await tgFetchGroupSchedule(env, sub.key, toApiDate(target));
     if (!data) { await tgSend(env, chatId, 'Коледж не відповідає. Спробуй пізніше.'); return { handled: true }; }
-    await tgSend(env, chatId, formatTgTable(data, sub.key, dateISO));
+    await tgSend(env, chatId, formatTgTable(data, sub.key, target));
     return { handled: true };
   }
   if (/^\/(stop)(@\S+)?(\s|$)/.test(text)) {

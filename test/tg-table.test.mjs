@@ -15,7 +15,7 @@ function grab(name) {
   if (!found) { console.log('FAIL у worker.js немає функції ' + name); process.exit(1); }
   return found[0];
 }
-const HELPERS = grab('escTg') + '\n' + grab('tgJunk') + '\n' + grab('tgTime') + '\n';
+const HELPERS = 'const TG_WD = [\'нд\',\'пн\',\'вт\',\'ср\',\'чт\',\'пт\',\'сб\'];\n' + grab('tgHeadDate') + '\n' + grab('escTg') + '\n' + grab('tgJunk') + '\n' + grab('tgTime') + '\n';
 
 // formatTgTable
 const fmtSrc = HELPERS + grab('formatTgTable');
@@ -27,7 +27,7 @@ const two = { status: true, schedule: [
 ]};
 const html = formatTgTable(two, 'К-12', '2026-12-01');
 check('є назва групи', html.includes('К-12'), true);
-check('є дата', html.includes('2026-12-01'), true);
+check('є дата', html.includes('01.12'), true);
 check('час з тире', html.includes('09:10'), true);
 check('заміна позначена', html.includes('ЗАМІНА'), true);
 check('прочерк кабінету замінено', html.includes('Кабінет не уточнено'), true);
@@ -39,6 +39,12 @@ const big = { status: true, schedule: Array.from({ length: 60 }, (_, i) => ({ pa
 const bigHtml = formatTgTable(big, 'К-12', '2026-12-01');
 check('довгий день влізає', bigHtml.length <= 4000, true);
 check('обрізка позначена', bigHtml.includes('…'), true);
+
+check('блок pre', formatTgTable(two, 'К-12', '2026-12-01').includes('<pre>'), true);
+check('день тижня', formatTgTable(two, 'К-12', '2026-12-01').includes('вт'), true);
+check('дата КР', formatTgTable(two, 'К-12', '2026-12-01').includes('01.12'), true);
+check('розділювачі', formatTgTable(two, 'К-12', '2026-12-01').includes('\u2500'), true);
+check('мета з нового рядка', formatTgTable(two, 'К-12', '2026-12-01').includes('\n'), true);
 
 // kyivParts
 const kySrc = grab('kyivParts');
