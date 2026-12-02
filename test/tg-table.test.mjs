@@ -15,7 +15,7 @@ function grab(name) {
   if (!found) { console.log('FAIL у worker.js немає функції ' + name); process.exit(1); }
   return found[0];
 }
-const HELPERS = 'const TG_WD = [\'нд\',\'пн\',\'вт\',\'ср\',\'чт\',\'пт\',\'сб\'];\n' + grab('tgHeadDate') + '\n' + grab('escTg') + '\n' + grab('tgJunk') + '\n' + grab('tgTime') + '\n';
+const HELPERS = 'const TG_WD = [\'нд\',\'пн\',\'вт\',\'ср\',\'чт\',\'пт\',\'сб\'];\nconst TG_MON = [\'січня\',\'лютого\',\'березня\',\'квітня\',\'травня\',\'червня\',\'липня\',\'серпня\',\'вересня\',\'жовтня\',\'листопада\',\'грудня\'];\n' + grab('tgHeadDate') + '\n' + grab('escTg') + '\n' + grab('tgJunk') + '\n' + grab('tgTime') + '\n';
 
 // formatTgTable
 const fmtSrc = HELPERS + grab('formatTgTable');
@@ -27,9 +27,10 @@ const two = { status: true, schedule: [
 ]};
 const html = formatTgTable(two, 'К-12', '2026-12-01');
 check('є назва групи', html.includes('К-12'), true);
-check('є дата', html.includes('01.12'), true);
+check('є дата', html.includes('1 грудня'), true);
 check('час з тире', html.includes('09:10'), true);
-check('заміна позначена', html.includes('ЗАМІНА'), true);
+check('заміна тихо', html.includes('заміна'), true);
+check('без крику', html.includes('ЗАМІНА'), false);
 check('прочерк кабінету замінено', html.includes('Кабінет не уточнено'), true);
 check('немає сирих ---', html.includes('---'), false);
 check('порожній день', formatTgTable({ status: true, schedule: [] }, 'К-12', '2026-12-06').includes('пар немає'), true);
@@ -40,10 +41,10 @@ const bigHtml = formatTgTable(big, 'К-12', '2026-12-01');
 check('довгий день влізає', bigHtml.length <= 4000, true);
 check('обрізка позначена', bigHtml.includes('…'), true);
 
-check('блок pre', formatTgTable(two, 'К-12', '2026-12-01').includes('<pre>'), true);
+check('без моно-блоку', formatTgTable(two, 'К-12', '2026-12-01').includes('<pre>'), false);
 check('день тижня', formatTgTable(two, 'К-12', '2026-12-01').includes('вт'), true);
-check('дата КР', formatTgTable(two, 'К-12', '2026-12-01').includes('01.12'), true);
-check('розділювачі', formatTgTable(two, 'К-12', '2026-12-01').includes('\u2500'), true);
+check('дата словами', formatTgTable(two, 'К-12', '2026-12-01').includes('1 грудня'), true);
+check('без лінійок', formatTgTable(two, 'К-12', '2026-12-01').includes('\u2500'), false);
 check('мета з нового рядка', formatTgTable(two, 'К-12', '2026-12-01').includes('\n'), true);
 
 // kyivParts

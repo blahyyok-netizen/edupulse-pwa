@@ -609,11 +609,12 @@ function tgTime(t) {
 // Таблиця — моноширинний блок, HTML-режим Телеграма. Порожній день — короткий рядок,
 // рішення мовчати приймає крон, а не форматер.
 const TG_WD = ['нд', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+const TG_MON = ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня', 'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'];
 
 function tgHeadDate(dateISO) {
   const d = new Date((dateISO || '') + 'T00:00:00Z');
   if (isNaN(d)) return String(dateISO || '');
-  return TG_WD[d.getUTCDay()] + ' ' + String(d.getUTCDate()).padStart(2, '0') + '.' + String(d.getUTCMonth() + 1).padStart(2, '0');
+  return TG_WD[d.getUTCDay()] + ', ' + d.getUTCDate() + ' ' + TG_MON[d.getUTCMonth()];
 }
 
 function formatTgTable(data, label, dateISO) {
@@ -621,20 +622,19 @@ function formatTgTable(data, label, dateISO) {
   const list = (data && Array.isArray(data.schedule) ? data.schedule : []).slice()
     .sort((a, b) => (a.pairNumber || 0) - (b.pairNumber || 0));
   if (!list.length) return head + '\nпар немає';
-  const div = '\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500';
   let blocks = list.map((x, i) => {
     const n = (x.pairNumber !== null && x.pairNumber !== undefined && String(x.pairNumber).trim() !== '') ? x.pairNumber : (i + 1);
     const meta = [];
     if (!tgJunk(x.teacher)) meta.push(x.teacher);
     if (!tgJunk(x.room)) meta.push('ауд. ' + x.room);
     const where = meta.length ? meta.join(' \u00b7 ') : 'Кабінет не уточнено';
-    const rep = x.isReplacement ? ' [ЗАМІНА]' : '';
-    return n + ' \u00b7 ' + tgTime(x.time) + ' \u00b7 ' + (x.subject || '—') + rep + '\n   ' + where;
+    const rep = x.isReplacement ? ' \u00b7 <i>заміна</i>' : '';
+    return '<b>' + n + ' \u00b7 ' + tgTime(x.time) + '</b> \u2014 ' + escTg(x.subject || '—') + rep + '\n<i>' + escTg(where) + '</i>';
   });
   let tail = '';
-  while (blocks.length > 1 && (blocks.join('\n' + div + '\n').length > 3800)) blocks.pop();
-  if (blocks.length < list.length) tail = '\n' + div + '\n\u2026 (ще ' + (list.length - blocks.length) + ' пар)';
-  return head + '\n<pre>' + escTg(blocks.join('\n' + div + '\n') + tail) + '</pre>';
+  while (blocks.length > 1 && (blocks.join('\n\n').length > 3800)) blocks.pop();
+  if (blocks.length < list.length) tail = '\n\n\u2026 (ще ' + (list.length - blocks.length) + ' пар)';
+  return head + '\n\n' + blocks.join('\n\n') + tail;
 }
 
 
