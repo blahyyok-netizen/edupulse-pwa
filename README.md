@@ -278,3 +278,18 @@ curl -sO https://raw.githubusercontent.com/blahyyok-netizen/edupulse-pwa/main/sc
 python schedule.py К-12            # пари на завтра
 python schedule.py К-12 2026-12-04  # конкретна дата
 ```
+
+## Повноцінний сервер на телефоні (Node-адаптер, без workerd)
+
+Cloudflare workerd під Android нема, тому поруч лежить `server-node.mjs` — ті ж роути, що у воркера, на чистому Node (тільки stdlib). KV лежить у `kv-local.json` поруч, push-підписка не підтримується (лишається на проді).
+
+```sh
+pkg install nodejs git
+# скопіюй теку проєкту на телефон (або git clone) і поклади .dev.vars з VAPID_PRIVATE_KEY / TG_WEBHOOK_SECRET / TG_BOT_TOKEN
+cd edupulse-pwa
+npm install   # не обовʼязково, залежностей нема
+node server-node.mjs        # http://localhost:8787
+PORT=8799 node server-node.mjs
+```
+
+Перевірка адаптера: `node test/node-server.test.mjs` (живий запит до коледжу, як `test:e2e` — не входить у `npm test`).

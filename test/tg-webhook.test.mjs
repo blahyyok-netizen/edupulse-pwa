@@ -1,7 +1,7 @@
-// TG webhook: підписка чату на групу. RED first.
-import { readFileSync } from 'node:fs';
+// TG webhook: підписка чату на групу.
+import { TG_HELP, tgAuthorized, escTg, tgGroups, tgJunk, tgTime, formatTgTable, tgSend, tgIsAdmin, kyivParts, toApiDate, tgFetchGroupSchedule, handleTgUpdate } from '../tg-shared.mjs';
 
-const src = readFileSync(new URL('../worker.js', import.meta.url), 'utf8');
+const src = '';
 let failed = 0;
 function check(name, actual, expected) {
   const ok = String(actual) === String(expected);
@@ -9,14 +9,6 @@ function check(name, actual, expected) {
   console.log((ok ? 'OK   ' : 'FAIL ') + name);
   if (!ok) console.log('  очікувалося: ' + expected + '\n  отримано:   ' + actual);
 }
-function grab(name) {
-  const re = new RegExp('\\n(?:async )?function ' + name + '\\([^)]*\\) \\{[\\s\\S]*?\\n\\}');
-  const found = re.exec(src);
-  if (!found) { console.log('FAIL у worker.js немає функції ' + name); process.exit(1); }
-  return found[0];
-}
-const cgrab = (name) => { const re = new RegExp('\\nconst ' + name + ' = [^;]+;'); const found = re.exec(src); if (!found) { console.log('FAIL у worker.js немає константи ' + name); process.exit(1); } return found[0]; };
-const HELPERS = 'const TG_API = \'https://api.telegram.org\';\nconst TT = \'https://tt.sclnau.com.ua\';\nconst TT_API = \'https://tt-api.sclnau.com.ua\';\n' + cgrab('TG_HELP') + '\n' + grab('tgAuthorized') + '\n' + grab('escTg') + '\nconst TG_WD = [\'нд\',\'пн\',\'вт\',\'ср\',\'чт\',\'пт\',\'сб\'];\nconst TG_MON = [\'січня\',\'лютого\',\'березня\',\'квітня\',\'травня\',\'червня\',\'липня\',\'серпня\',\'вересня\',\'жовтня\',\'листопада\',\'грудня\'];\n' + grab('tgHeadDate') + '\n' + grab('tgGroups') + '\n' + grab('tgJunk') + '\n' + grab('tgTime') + '\n' + grab('formatTgTable') + '\n' + grab('tgSend') + '\n' + grab('tgIsAdmin') + '\n' + grab('ttPhpBase') + '\n' + grab('kyivParts') + '\n' + grab('toApiDate') + '\n' + grab('tgFetchGroupSchedule') + '\n' + grab('handleTgUpdate') + '\n';
 
 // --- test doubles ---
 const store = new Map();
@@ -46,7 +38,7 @@ globalThis.fetch = async (url, opts) => {
   return realFetch(url, opts);
 };
 const env = { TELEGRAM_BOT_TOKEN: 'test-token', PUSH_SUBS: kv };
-const run = new Function('env', 'update', HELPERS + '\nreturn handleTgUpdate(env, update);');
+const run = (env, update) => handleTgUpdate(env, update);
 const msg = (chatId, chatType, userId, text) => ({ message: { chat: { id: chatId, type: chatType }, from: { id: userId }, text } });
 
 let r = await run(env, msg(-5476071237, 'group', 1, '/group К-12'));
@@ -82,7 +74,7 @@ r = await run(env, msg(111, 'private', 111, '/start'));
 check('/start — help', r.handled, true);
 check('help без <br>', sent.some((m) => m.text.includes('<br>')), false);
 
-const authFn = new Function('env', 'secret', HELPERS + '\nreturn tgAuthorized(env, secret);');
+const authFn = (env, secret) => tgAuthorized(env, secret);
 check('чужий секрет — ні', authFn({ TG_WEBHOOK_SECRET: 's' }, 'x'), false);
 check('без секрету — ні', authFn({}, 'x'), false);
 check('свій — так', authFn({ TG_WEBHOOK_SECRET: 's' }, 's'), true);

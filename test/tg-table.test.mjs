@@ -1,7 +1,7 @@
-// TG-бот: форматер таблиці, київський час, відправка. RED first.
-import { readFileSync } from 'node:fs';
+// TG-бот: форматер таблиці, київський час, відправка.
+import { formatTgTable, kyivParts } from '../tg-shared.mjs';
 
-const src = readFileSync(new URL('../worker.js', import.meta.url), 'utf8');
+
 let failed = 0;
 function check(name, actual, expected) {
   const ok = String(actual) === String(expected);
@@ -9,18 +9,6 @@ function check(name, actual, expected) {
   console.log((ok ? 'OK   ' : 'FAIL ') + name);
   if (!ok) console.log('  очікувалося: ' + expected + '\n  отримано:   ' + actual);
 }
-function grab(name) {
-  const re = new RegExp('\\nfunction ' + name + '\\([^)]*\\) \\{[\\s\\S]*?\\n\\}');
-  const found = re.exec(src);
-  if (!found) { console.log('FAIL у worker.js немає функції ' + name); process.exit(1); }
-  return found[0];
-}
-const HELPERS = 'const TG_WD = [\'нд\',\'пн\',\'вт\',\'ср\',\'чт\',\'пт\',\'сб\'];\nconst TG_MON = [\'січня\',\'лютого\',\'березня\',\'квітня\',\'травня\',\'червня\',\'липня\',\'серпня\',\'вересня\',\'жовтня\',\'листопада\',\'грудня\'];\n' + grab('tgHeadDate') + '\n' + grab('escTg') + '\n' + grab('tgJunk') + '\n' + grab('tgTime') + '\n';
-
-// formatTgTable
-const fmtSrc = HELPERS + grab('formatTgTable');
-const formatTgTable = new Function('data', 'label', 'dateISO', fmtSrc + '\nreturn formatTgTable(data, label, dateISO);');
-
 const two = { status: true, schedule: [
   { pairNumber: 2, time: '9:10-10:10', subject: 'Історія', teacher: 'Лагодич В.Ю.', room: '76' },
   { pairNumber: 3, time: '10:50-11:50', subject: 'Здача заліків', teacher: '---', room: '---', isReplacement: true },
@@ -48,8 +36,8 @@ check('без лінійок', formatTgTable(two, 'К-12', '2026-12-01').include
 check('мета з нового рядка', formatTgTable(two, 'К-12', '2026-12-01').includes('\n'), true);
 
 // kyivParts
-const kySrc = grab('kyivParts');
-const kyivParts = new Function('nowMs', kySrc + '\nreturn kyivParts(nowMs);');
+
+
 const winter = kyivParts(Date.parse('2026-11-30T12:00:00Z'));
 check('зима Київ +2', winter.hour, 14);
 check('зима дата', winter.dateISO, '2026-11-30');

@@ -1,7 +1,7 @@
-// TG cron: чек кожні 15 хв, пости тільки по факту. RED first.
-import { readFileSync } from 'node:fs';
+// TG cron: чек кожні 15 хв, пости тільки по факту.
+import { checkTg } from '../tg-shared.mjs';
 
-const src = readFileSync(new URL('../worker.js', import.meta.url), 'utf8');
+const src = '';
 let failed = 0;
 function check(name, actual, expected) {
   const ok = String(actual) === String(expected);
@@ -9,14 +9,7 @@ function check(name, actual, expected) {
   console.log((ok ? 'OK   ' : 'FAIL ') + name);
   if (!ok) console.log('  очікувалося: ' + expected + '\n  отримано:   ' + actual);
 }
-function grab(name) {
-  const re = new RegExp('\\n(?:async )?function ' + name + '\\([^)]*\\) \\{[\\s\\S]*?\\n\\}');
-  const found = re.exec(src);
-  if (!found) { console.log('FAIL у worker.js немає функції ' + name); process.exit(1); }
-  return found[0];
-}
-const consts = 'const TG_API = \'https://api.telegram.org\';\nconst TT = \'https://tt.sclnau.com.ua\';\nconst TT_API = \'https://tt-api.sclnau.com.ua\';\n';
-const HELPERS = consts + ['escTg','tgJunk','tgTime','kyivParts','formatTgTable','tgSend','tgScheduleHash','sha256Hex','toApiDate','ttPhpBase','listKvKeys','tgFetchGroupSchedule','checkTg'].map(grab).join('\n');
+
 
 const store = new Map();
 const kv = {
@@ -36,7 +29,7 @@ globalThis.fetch = async (url, opts) => {
   return realFetch(url, opts);
 };
 const env = { TELEGRAM_BOT_TOKEN: 't', PUSH_SUBS: kv };
-const run = new Function('env', 'nowMs', HELPERS + '\nreturn checkTg(env, nowMs);');
+const run = (env, nowMs) => checkTg(env, nowMs);
 const KYIV_DAY = Date.parse('2026-11-30T10:00:00Z'); // Пн 12:00 Київ
 const KYIV_NIGHT = Date.parse('2026-11-30T21:30:00Z'); // 23:30 Київ
 const KYIV_MORNING = Date.parse('2026-12-01T05:05:00Z'); // 07:05 Київ 1 груд

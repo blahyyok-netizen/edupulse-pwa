@@ -2,6 +2,7 @@ node_modules/
 .wrangler/
 .cache/
 .dev.vars
+kv-local.json
 dev.pid
 wrangler-dev.log
 *.log
