@@ -267,3 +267,14 @@ MIT
 Команди в чаті: `/group К-12` — підписати (у групі приймається тільки від адміна чату), `/stop` — відписати, `/start`, `/help`.
 
 Налаштування: токен від BotFather лежить у секреті воркера `TELEGRAM_BOT_TOKEN`, секрет вебхука — `TG_WEBHOOK_SECRET`. Підписки — у KV `PUSH_SUBS` з префіксом `tg:`.
+
+## Розклад у Termux (телефон)
+
+Без встановлення чогось важкого, тільки python зі stdlib:
+
+```sh
+pkg install python
+curl -sO https://raw.githubusercontent.com/blahyyok-netizen/edupulse-pwa/main/scripts/schedule.py
+python schedule.py К-12            # пари на завтра
+python schedule.py К-12 2026-12-04  # конкретна дата
+```
