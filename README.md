@@ -103,14 +103,16 @@ python schedule.py К-12 2026-12-04  # конкретна дата
 
 Cloudflare workerd під Android нема, тому поруч лежить `server-node.mjs` — ті ж роути, що у воркера, на чистому Node (тільки stdlib). KV лежить у `kv-local.json` поруч, push-підписка не підтримується (лишається на проді).
 
+Одним блоком — копіюй в Termux цілком:
+
 ```sh
-pkg install nodejs git
-Скопіюй теку проєкту на телефон (або git clone) і поклади `.dev.vars` з `VAPID_PRIVATE_KEY` / `TG_WEBHOOK_SECRET` / `TG_BOT_TOKEN`.
+pkg install nodejs git -y
+git clone https://github.com/blahyyok-netizen/edupulse-pwa
 cd edupulse-pwa
-npm install   # не обовʼязково, залежностей нема
-node server-node.mjs        # http://localhost:8787
-PORT=8799 node server-node.mjs
+node server-node.mjs
 ```
+
+Після запуску відкрий у браузері телефона `http://localhost:8787`. Порт міняється так: `PORT=8799 node server-node.mjs`. Залежностей ставити не треба (`npm install` не потрібен — тільки stdlib). Секрети (`.dev.vars` з `VAPID_PRIVATE_KEY` / `TG_WEBHOOK_SECRET` / `TG_BOT_TOKEN`) потрібні лише для push і TG-бота; розклад, журнал і вхід працюють і без них.
 
 Перевірка адаптера: `node test/node-server.test.mjs` (живий запит до коледжу, як `test:e2e` — не входить у `npm test`).
 
